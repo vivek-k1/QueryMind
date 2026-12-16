@@ -1,0 +1,359 @@
+{
+  "meta": {
+    "dataset": "querymind-ecommerce",
+    "version": "1.0",
+    "notes": "Golden SQL verified against the seeded PostgreSQL schema. Evaluation compares result sets, not SQL strings."
+  },
+  "questions": [
+    {
+      "id": "q01",
+      "category": "aggregation",
+      "question": "How many customers are there in total?",
+      "golden_sql": "SELECT COUNT(*) AS customer_count FROM customers",
+      "expected_signature": { "columns": ["customer_count"], "min_rows": 1, "ordered": false }
+    },
+    {
+      "id": "q02",
+      "category": "aggregation",
+      "question": "How many products are currently active?",
+      "golden_sql": "SELECT COUNT(*) AS active_products FROM products WHERE is_active = TRUE",
+      "expected_signature": { "columns": ["active_products"], "min_rows": 1, "ordered": false }
+    },
+    {
+      "id": "q03",
+      "category": "aggregation",
+      "question": "What is the total number of orders?",
+      "golden_sql": "SELECT COUNT(*) AS order_count FROM orders",
+      "expected_signature": { "columns": ["order_count"], "min_rows": 1, "ordered": false }
+    },
+    {
+      "id": "q04",
+      "category": "aggregation",
+      "question": "Count customers by plan",
+      "golden_sql": "SELECT plan, COUNT(*) AS customer_count FROM customers GROUP BY plan ORDER BY customer_count DESC",
+      "expected_signature": { "columns": ["plan", "customer_count"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q05",
+      "category": "aggregation",
+      "question": "Average unit price of all products",
+      "golden_sql": "SELECT ROUND(AVG(unit_price)::numeric, 2) AS avg_unit_price FROM products",
+      "expected_signature": { "columns": ["avg_unit_price"], "min_rows": 1, "ordered": false }
+    },
+    {
+      "id": "q06",
+      "category": "join",
+      "question": "List each product with its category name",
+      "golden_sql": "SELECT p.name AS product_name, c.name AS category_name FROM products p JOIN categories c ON c.category_id = p.category_id ORDER BY p.name",
+      "expected_signature": { "columns": ["product_name", "category_name"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q07",
+      "category": "join",
+      "question": "How many customers are in each region?",
+      "golden_sql": "SELECT r.name AS region, COUNT(*) AS customer_count FROM customers c JOIN regions r ON r.region_id = c.region_id GROUP BY r.name ORDER BY customer_count DESC",
+      "expected_signature": { "columns": ["region", "customer_count"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q08",
+      "category": "join",
+      "question": "Top 10 products by total units sold",
+      "golden_sql": "SELECT p.name AS product_name, SUM(oi.quantity) AS units_sold FROM order_items oi JOIN products p ON p.product_id = oi.product_id JOIN orders o ON o.order_id = oi.order_id WHERE o.status NOT IN ('cancelled', 'refunded') GROUP BY p.name ORDER BY units_sold DESC LIMIT 10",
+      "expected_signature": { "columns": ["product_name", "units_sold"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q09",
+      "category": "revenue",
+      "question": "Total gross revenue across all non-cancelled orders",
+      "golden_sql": "SELECT ROUND(SUM(oi.quantity * oi.unit_price)::numeric, 2) AS gross_revenue FROM order_items oi JOIN orders o ON o.order_id = oi.order_id WHERE o.status NOT IN ('cancelled', 'refunded')",
+      "expected_signature": { "columns": ["gross_revenue"], "min_rows": 1, "ordered": false }
+    },
+    {
+      "id": "q10",
+      "category": "revenue",
+      "question": "Which product categories generated the most net revenue this year?",
+      "golden_sql": "SELECT COALESCE(parent.name, c.name) AS category, ROUND(SUM(oi.quantity * oi.unit_price * (1 - o.discount_pct / 100.0))::numeric, 2) AS net_revenue FROM order_items oi JOIN orders o ON o.order_id = oi.order_id JOIN products p ON p.product_id = oi.product_id JOIN categories c ON c.category_id = p.category_id LEFT JOIN categories parent ON parent.category_id = c.parent_id WHERE o.status NOT IN ('cancelled', 'refunded') AND o.order_date >= date_trunc('year', CURRENT_DATE) GROUP BY 1 ORDER BY net_revenue DESC",
+      "expected_signature": { "columns": ["category", "net_revenue"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q11",
+      "category": "time_series",
+      "question": "Monthly order counts for the past 12 months",
+      "golden_sql": "SELECT date_trunc('month', order_date)::date AS month, COUNT(*) AS order_count FROM orders WHERE order_date >= (CURRENT_DATE - INTERVAL '12 months') GROUP BY 1 ORDER BY 1",
+      "expected_signature": { "columns": ["month", "order_count"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q12",
+      "category": "time_series",
+      "question": "Show monthly cancelled and refunded order counts for the past 12 months",
+      "golden_sql": "SELECT date_trunc('month', order_date)::date AS month, COUNT(*) FILTER (WHERE status = 'cancelled') AS cancelled_count, COUNT(*) FILTER (WHERE status = 'refunded') AS refunded_count FROM orders WHERE order_date >= (CURRENT_DATE - INTERVAL '12 months') GROUP BY 1 ORDER BY 1",
+      "expected_signature": { "columns": ["month", "cancelled_count", "refunded_count"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q13",
+      "category": "time_series",
+      "question": "Which products lost sales last month compared to the prior month?",
+      "golden_sql": "WITH monthly AS (SELECT p.product_id, p.name AS product_name, date_trunc('month', o.order_date)::date AS month, SUM(oi.quantity * oi.unit_price) AS revenue FROM order_items oi JOIN orders o ON o.order_id = oi.order_id JOIN products p ON p.product_id = oi.product_id WHERE o.status NOT IN ('cancelled', 'refunded') AND o.order_date >= date_trunc('month', CURRENT_DATE) - INTERVAL '2 months' AND o.order_date < date_trunc('month', CURRENT_DATE) GROUP BY 1, 2, 3), pivoted AS (SELECT product_id, product_name, COALESCE(SUM(revenue) FILTER (WHERE month = date_trunc('month', CURRENT_DATE)::date - INTERVAL '1 month'), 0) AS last_month, COALESCE(SUM(revenue) FILTER (WHERE month = date_trunc('month', CURRENT_DATE)::date - INTERVAL '2 months'), 0) AS prior_month FROM monthly GROUP BY 1, 2) SELECT product_name, ROUND(prior_month::numeric, 2) AS prior_month_revenue, ROUND(last_month::numeric, 2) AS last_month_revenue, ROUND((last_month - prior_month)::numeric, 2) AS revenue_delta FROM pivoted WHERE last_month < prior_month ORDER BY revenue_delta ASC",
+      "expected_signature": { "columns": ["product_name", "prior_month_revenue", "last_month_revenue", "revenue_delta"], "min_rows": 0, "ordered": true }
+    },
+    {
+      "id": "q14",
+      "category": "growth",
+      "question": "Top 5 regions by revenue growth QoQ",
+      "golden_sql": "WITH q AS (SELECT r.name AS region, date_trunc('quarter', o.order_date)::date AS quarter, SUM(oi.quantity * oi.unit_price * (1 - o.discount_pct / 100.0)) AS revenue FROM orders o JOIN order_items oi ON oi.order_id = o.order_id JOIN regions r ON r.region_id = o.region_id WHERE o.status NOT IN ('cancelled', 'refunded') AND o.order_date >= date_trunc('quarter', CURRENT_DATE) - INTERVAL '6 months' GROUP BY 1, 2), ranked AS (SELECT region, quarter, revenue, LAG(revenue) OVER (PARTITION BY region ORDER BY quarter) AS prev_revenue FROM q) SELECT region, ROUND(prev_revenue::numeric, 2) AS prev_quarter_revenue, ROUND(revenue::numeric, 2) AS current_quarter_revenue, ROUND(((revenue - prev_revenue) / NULLIF(prev_revenue, 0) * 100)::numeric, 2) AS growth_pct FROM ranked WHERE quarter = date_trunc('quarter', CURRENT_DATE)::date AND prev_revenue IS NOT NULL ORDER BY growth_pct DESC NULLS LAST LIMIT 5",
+      "expected_signature": { "columns": ["region", "prev_quarter_revenue", "current_quarter_revenue", "growth_pct"], "min_rows": 0, "ordered": true }
+    },
+    {
+      "id": "q15",
+      "category": "channels",
+      "question": "Average order value by sales channel over the last 90 days",
+      "golden_sql": "SELECT o.channel, ROUND(AVG(order_total)::numeric, 2) AS avg_order_value, COUNT(*) AS orders FROM (SELECT o.order_id, o.channel, SUM(oi.quantity * oi.unit_price * (1 - o.discount_pct / 100.0)) AS order_total FROM orders o JOIN order_items oi ON oi.order_id = o.order_id WHERE o.status NOT IN ('cancelled', 'refunded') AND o.order_date >= CURRENT_DATE - INTERVAL '90 days' GROUP BY o.order_id, o.channel) o GROUP BY o.channel ORDER BY avg_order_value DESC",
+      "expected_signature": { "columns": ["channel", "avg_order_value", "orders"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q16",
+      "category": "segmentation",
+      "question": "What is the customer plan mix by region?",
+      "golden_sql": "SELECT r.name AS region, c.plan, COUNT(*) AS customers FROM customers c JOIN regions r ON r.region_id = c.region_id GROUP BY r.name, c.plan ORDER BY r.name, customers DESC",
+      "expected_signature": { "columns": ["region", "plan", "customers"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q17",
+      "category": "accounts",
+      "question": "Top 10 enterprise customers by total spend in the last 6 months",
+      "golden_sql": "SELECT c.full_name, c.email, c.company, ROUND(SUM(oi.quantity * oi.unit_price * (1 - o.discount_pct / 100.0))::numeric, 2) AS total_spend FROM customers c JOIN orders o ON o.customer_id = c.customer_id JOIN order_items oi ON oi.order_id = o.order_id WHERE c.plan = 'enterprise' AND o.status NOT IN ('cancelled', 'refunded') AND o.order_date >= CURRENT_DATE - INTERVAL '6 months' GROUP BY c.full_name, c.email, c.company ORDER BY total_spend DESC LIMIT 10",
+      "expected_signature": { "columns": ["full_name", "email", "company", "total_spend"], "min_rows": 0, "ordered": true }
+    },
+    {
+      "id": "q18",
+      "category": "margin",
+      "question": "Which products have the highest estimated gross margin dollars this quarter?",
+      "golden_sql": "SELECT p.name AS product_name, ROUND(SUM((oi.unit_price - p.cost) * oi.quantity)::numeric, 2) AS gross_margin_dollars FROM order_items oi JOIN orders o ON o.order_id = oi.order_id JOIN products p ON p.product_id = oi.product_id WHERE o.status NOT IN ('cancelled', 'refunded') AND o.order_date >= date_trunc('quarter', CURRENT_DATE) GROUP BY p.name ORDER BY gross_margin_dollars DESC LIMIT 15",
+      "expected_signature": { "columns": ["product_name", "gross_margin_dollars"], "min_rows": 0, "ordered": true }
+    },
+    {
+      "id": "q19",
+      "category": "window",
+      "question": "Rank regions by total revenue with dense rank",
+      "golden_sql": "SELECT region, ROUND(revenue::numeric, 2) AS revenue, DENSE_RANK() OVER (ORDER BY revenue DESC) AS revenue_rank FROM (SELECT r.name AS region, SUM(oi.quantity * oi.unit_price) AS revenue FROM orders o JOIN order_items oi ON oi.order_id = o.order_id JOIN regions r ON r.region_id = o.region_id WHERE o.status NOT IN ('cancelled', 'refunded') GROUP BY r.name) s ORDER BY revenue_rank",
+      "expected_signature": { "columns": ["region", "revenue", "revenue_rank"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q20",
+      "category": "window",
+      "question": "Show each region's monthly revenue and month-over-month change for the last 6 months",
+      "golden_sql": "WITH monthly AS (SELECT r.name AS region, date_trunc('month', o.order_date)::date AS month, SUM(oi.quantity * oi.unit_price) AS revenue FROM orders o JOIN order_items oi ON oi.order_id = o.order_id JOIN regions r ON r.region_id = o.region_id WHERE o.status NOT IN ('cancelled', 'refunded') AND o.order_date >= date_trunc('month', CURRENT_DATE) - INTERVAL '6 months' GROUP BY 1, 2) SELECT region, month, ROUND(revenue::numeric, 2) AS revenue, ROUND((revenue - LAG(revenue) OVER (PARTITION BY region ORDER BY month))::numeric, 2) AS mom_change FROM monthly ORDER BY region, month",
+      "expected_signature": { "columns": ["region", "month", "revenue", "mom_change"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q21",
+      "category": "filter",
+      "question": "How many inactive customers signed up in the last year?",
+      "golden_sql": "SELECT COUNT(*) AS inactive_recent FROM customers WHERE is_active = FALSE AND signup_date >= CURRENT_DATE - INTERVAL '1 year'",
+      "expected_signature": { "columns": ["inactive_recent"], "min_rows": 1, "ordered": false }
+    },
+    {
+      "id": "q22",
+      "category": "filter",
+      "question": "List SKUs that are not active",
+      "golden_sql": "SELECT sku, name FROM products WHERE is_active = FALSE ORDER BY sku",
+      "expected_signature": { "columns": ["sku", "name"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q23",
+      "category": "filter",
+      "question": "Orders with discount greater than or equal to 15 percent",
+      "golden_sql": "SELECT order_id, order_date, channel, discount_pct FROM orders WHERE discount_pct >= 15 ORDER BY discount_pct DESC, order_date DESC LIMIT 100",
+      "expected_signature": { "columns": ["order_id", "order_date", "channel", "discount_pct"], "min_rows": 0, "ordered": true }
+    },
+    {
+      "id": "q24",
+      "category": "status",
+      "question": "Breakdown of orders by status",
+      "golden_sql": "SELECT status, COUNT(*) AS order_count FROM orders GROUP BY status ORDER BY order_count DESC",
+      "expected_signature": { "columns": ["status", "order_count"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q25",
+      "category": "status",
+      "question": "What percentage of orders are delivered?",
+      "golden_sql": "SELECT ROUND(100.0 * COUNT(*) FILTER (WHERE status = 'delivered') / NULLIF(COUNT(*), 0), 2) AS delivered_pct FROM orders",
+      "expected_signature": { "columns": ["delivered_pct"], "min_rows": 1, "ordered": false }
+    },
+    {
+      "id": "q26",
+      "category": "join",
+      "question": "Average items per order by channel",
+      "golden_sql": "SELECT o.channel, ROUND(AVG(item_count)::numeric, 2) AS avg_items FROM (SELECT o.order_id, o.channel, COUNT(*) AS item_count FROM orders o JOIN order_items oi ON oi.order_id = o.order_id GROUP BY o.order_id, o.channel) o GROUP BY o.channel ORDER BY avg_items DESC",
+      "expected_signature": { "columns": ["channel", "avg_items"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q27",
+      "category": "revenue",
+      "question": "Daily net revenue for the last 30 days",
+      "golden_sql": "SELECT o.order_date::date AS day, ROUND(SUM(oi.quantity * oi.unit_price * (1 - o.discount_pct / 100.0))::numeric, 2) AS net_revenue FROM orders o JOIN order_items oi ON oi.order_id = o.order_id WHERE o.status NOT IN ('cancelled', 'refunded') AND o.order_date >= CURRENT_DATE - INTERVAL '30 days' GROUP BY 1 ORDER BY 1",
+      "expected_signature": { "columns": ["day", "net_revenue"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q28",
+      "category": "products",
+      "question": "Most expensive products in each category",
+      "golden_sql": "SELECT c.name AS category_name, p.name AS product_name, p.unit_price FROM products p JOIN categories c ON c.category_id = p.category_id WHERE p.unit_price = (SELECT MAX(p2.unit_price) FROM products p2 WHERE p2.category_id = p.category_id) ORDER BY p.unit_price DESC",
+      "expected_signature": { "columns": ["category_name", "product_name", "unit_price"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q29",
+      "category": "customers",
+      "question": "Customers who have never placed an order",
+      "golden_sql": "SELECT c.customer_id, c.full_name, c.email FROM customers c LEFT JOIN orders o ON o.customer_id = c.customer_id WHERE o.order_id IS NULL ORDER BY c.customer_id",
+      "expected_signature": { "columns": ["customer_id", "full_name", "email"], "min_rows": 0, "ordered": true }
+    },
+    {
+      "id": "q30",
+      "category": "customers",
+      "question": "Top 15 customers by order count",
+      "golden_sql": "SELECT c.full_name, c.email, COUNT(*) AS order_count FROM customers c JOIN orders o ON o.customer_id = c.customer_id GROUP BY c.full_name, c.email ORDER BY order_count DESC LIMIT 15",
+      "expected_signature": { "columns": ["full_name", "email", "order_count"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q31",
+      "category": "ambiguous",
+      "question": "Best performing region",
+      "golden_sql": "SELECT r.name AS region, ROUND(SUM(oi.quantity * oi.unit_price)::numeric, 2) AS revenue FROM regions r JOIN orders o ON o.region_id = r.region_id JOIN order_items oi ON oi.order_id = o.order_id WHERE o.status NOT IN ('cancelled', 'refunded') GROUP BY r.name ORDER BY revenue DESC LIMIT 1",
+      "expected_signature": { "columns": ["region", "revenue"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q32",
+      "category": "ambiguous",
+      "question": "How are we doing on mobile?",
+      "golden_sql": "SELECT COUNT(*) AS mobile_orders, ROUND(SUM(oi.quantity * oi.unit_price * (1 - o.discount_pct / 100.0))::numeric, 2) AS net_revenue FROM orders o JOIN order_items oi ON oi.order_id = o.order_id WHERE o.channel = 'mobile' AND o.status NOT IN ('cancelled', 'refunded')",
+      "expected_signature": { "columns": ["mobile_orders", "net_revenue"], "min_rows": 1, "ordered": false }
+    },
+    {
+      "id": "q33",
+      "category": "edge",
+      "question": "Products with zero sales all time",
+      "golden_sql": "SELECT p.sku, p.name FROM products p LEFT JOIN order_items oi ON oi.product_id = p.product_id WHERE oi.order_item_id IS NULL ORDER BY p.sku",
+      "expected_signature": { "columns": ["sku", "name"], "min_rows": 0, "ordered": true }
+    },
+    {
+      "id": "q34",
+      "category": "edge",
+      "question": "Orders placed on weekends in the last 60 days",
+      "golden_sql": "SELECT order_id, order_date, status, channel FROM orders WHERE EXTRACT(ISODOW FROM order_date) IN (6, 7) AND order_date >= CURRENT_DATE - INTERVAL '60 days' ORDER BY order_date DESC LIMIT 200",
+      "expected_signature": { "columns": ["order_id", "order_date", "status", "channel"], "min_rows": 0, "ordered": true }
+    },
+    {
+      "id": "q35",
+      "category": "grouping",
+      "question": "Revenue by channel and region for the current year",
+      "golden_sql": "SELECT o.channel, r.name AS region, ROUND(SUM(oi.quantity * oi.unit_price)::numeric, 2) AS revenue FROM orders o JOIN order_items oi ON oi.order_id = o.order_id JOIN regions r ON r.region_id = o.region_id WHERE o.status NOT IN ('cancelled', 'refunded') AND o.order_date >= date_trunc('year', CURRENT_DATE) GROUP BY o.channel, r.name ORDER BY revenue DESC",
+      "expected_signature": { "columns": ["channel", "region", "revenue"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q36",
+      "category": "cte",
+      "question": "Share of revenue from the top 3 products",
+      "golden_sql": "WITH product_rev AS (SELECT p.product_id, p.name, SUM(oi.quantity * oi.unit_price) AS revenue FROM order_items oi JOIN products p ON p.product_id = oi.product_id JOIN orders o ON o.order_id = oi.order_id WHERE o.status NOT IN ('cancelled', 'refunded') GROUP BY p.product_id, p.name), ranked AS (SELECT *, RANK() OVER (ORDER BY revenue DESC) AS rnk FROM product_rev), totals AS (SELECT SUM(revenue) AS total_revenue FROM product_rev), top3 AS (SELECT SUM(revenue) AS top3_revenue FROM ranked WHERE rnk <= 3) SELECT ROUND(top3.top3_revenue::numeric, 2) AS top3_revenue, ROUND(totals.total_revenue::numeric, 2) AS total_revenue, ROUND((100.0 * top3.top3_revenue / NULLIF(totals.total_revenue, 0))::numeric, 2) AS top3_share_pct FROM top3, totals",
+      "expected_signature": { "columns": ["top3_revenue", "total_revenue", "top3_share_pct"], "min_rows": 1, "ordered": false }
+    },
+    {
+      "id": "q37",
+      "category": "signup",
+      "question": "New customer signups by month over the last year",
+      "golden_sql": "SELECT date_trunc('month', signup_date)::date AS month, COUNT(*) AS signups FROM customers WHERE signup_date >= CURRENT_DATE - INTERVAL '12 months' GROUP BY 1 ORDER BY 1",
+      "expected_signature": { "columns": ["month", "signups"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q38",
+      "category": "pricing",
+      "question": "Products priced above the overall average unit price",
+      "golden_sql": "SELECT name, sku, unit_price FROM products WHERE unit_price > (SELECT AVG(unit_price) FROM products) ORDER BY unit_price DESC",
+      "expected_signature": { "columns": ["name", "sku", "unit_price"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q39",
+      "category": "repeat",
+      "question": "Customers with more than 5 paid or delivered orders",
+      "golden_sql": "SELECT c.full_name, c.email, COUNT(*) AS order_count FROM customers c JOIN orders o ON o.customer_id = c.customer_id WHERE o.status IN ('paid', 'shipped', 'delivered') GROUP BY c.full_name, c.email HAVING COUNT(*) > 5 ORDER BY order_count DESC",
+      "expected_signature": { "columns": ["full_name", "email", "order_count"], "min_rows": 0, "ordered": true }
+    },
+    {
+      "id": "q40",
+      "category": "discount",
+      "question": "Average discount percent by channel",
+      "golden_sql": "SELECT channel, ROUND(AVG(discount_pct)::numeric, 2) AS avg_discount_pct FROM orders GROUP BY channel ORDER BY avg_discount_pct DESC",
+      "expected_signature": { "columns": ["channel", "avg_discount_pct"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q41",
+      "category": "hierarchy",
+      "question": "Number of products under each top-level category",
+      "golden_sql": "SELECT COALESCE(parent.name, c.name) AS top_category, COUNT(p.product_id) AS product_count FROM categories c LEFT JOIN categories parent ON parent.category_id = c.parent_id LEFT JOIN products p ON p.category_id = c.category_id GROUP BY 1 ORDER BY product_count DESC",
+      "expected_signature": { "columns": ["top_category", "product_count"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q42",
+      "category": "time_series",
+      "question": "Weekday vs weekend order volume last 90 days",
+      "golden_sql": "SELECT CASE WHEN EXTRACT(ISODOW FROM order_date) IN (6, 7) THEN 'weekend' ELSE 'weekday' END AS day_type, COUNT(*) AS order_count FROM orders WHERE order_date >= CURRENT_DATE - INTERVAL '90 days' GROUP BY 1 ORDER BY 1",
+      "expected_signature": { "columns": ["day_type", "order_count"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q43",
+      "category": "join",
+      "question": "Revenue contribution of free-plan customers",
+      "golden_sql": "SELECT ROUND(SUM(oi.quantity * oi.unit_price)::numeric, 2) AS free_plan_revenue FROM customers c JOIN orders o ON o.customer_id = c.customer_id JOIN order_items oi ON oi.order_id = o.order_id WHERE c.plan = 'free' AND o.status NOT IN ('cancelled', 'refunded')",
+      "expected_signature": { "columns": ["free_plan_revenue"], "min_rows": 1, "ordered": false }
+    },
+    {
+      "id": "q44",
+      "category": "window",
+      "question": "Running total of daily revenue for the last 45 days",
+      "golden_sql": "WITH daily AS (SELECT o.order_date::date AS day, SUM(oi.quantity * oi.unit_price) AS revenue FROM orders o JOIN order_items oi ON oi.order_id = o.order_id WHERE o.status NOT IN ('cancelled', 'refunded') AND o.order_date >= CURRENT_DATE - INTERVAL '45 days' GROUP BY 1) SELECT day, ROUND(revenue::numeric, 2) AS revenue, ROUND(SUM(revenue) OVER (ORDER BY day)::numeric, 2) AS running_revenue FROM daily ORDER BY day",
+      "expected_signature": { "columns": ["day", "revenue", "running_revenue"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q45",
+      "category": "edge",
+      "question": "Find the median order line quantity",
+      "golden_sql": "SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY quantity) AS median_quantity FROM order_items",
+      "expected_signature": { "columns": ["median_quantity"], "min_rows": 1, "ordered": false }
+    },
+    {
+      "id": "q46",
+      "category": "partner",
+      "question": "Partner channel revenue by region this year",
+      "golden_sql": "SELECT r.name AS region, ROUND(SUM(oi.quantity * oi.unit_price)::numeric, 2) AS partner_revenue FROM orders o JOIN order_items oi ON oi.order_id = o.order_id JOIN regions r ON r.region_id = o.region_id WHERE o.channel = 'partner' AND o.status NOT IN ('cancelled', 'refunded') AND o.order_date >= date_trunc('year', CURRENT_DATE) GROUP BY r.name ORDER BY partner_revenue DESC",
+      "expected_signature": { "columns": ["region", "partner_revenue"], "min_rows": 0, "ordered": true }
+    },
+    {
+      "id": "q47",
+      "category": "cohort",
+      "question": "Signup cohort year and average lifetime order count",
+      "golden_sql": "SELECT EXTRACT(YEAR FROM c.signup_date)::int AS signup_year, ROUND(AVG(COALESCE(oc.order_count, 0))::numeric, 2) AS avg_orders FROM customers c LEFT JOIN (SELECT customer_id, COUNT(*) AS order_count FROM orders GROUP BY customer_id) oc ON oc.customer_id = c.customer_id GROUP BY 1 ORDER BY 1",
+      "expected_signature": { "columns": ["signup_year", "avg_orders"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q48",
+      "category": "inventory_proxy",
+      "question": "Units sold vs list price for each product this quarter",
+      "golden_sql": "SELECT p.name AS product_name, p.unit_price AS list_price, COALESCE(SUM(oi.quantity), 0) AS units_sold FROM products p LEFT JOIN order_items oi ON oi.product_id = p.product_id LEFT JOIN orders o ON o.order_id = oi.order_id AND o.status NOT IN ('cancelled', 'refunded') AND o.order_date >= date_trunc('quarter', CURRENT_DATE) GROUP BY p.name, p.unit_price ORDER BY units_sold DESC",
+      "expected_signature": { "columns": ["product_name", "list_price", "units_sold"], "min_rows": 1, "ordered": true }
+    },
+    {
+      "id": "q49",
+      "category": "refunds",
+      "question": "Refunded order revenue lost by month this year",
+      "golden_sql": "SELECT date_trunc('month', o.order_date)::date AS month, ROUND(SUM(oi.quantity * oi.unit_price)::numeric, 2) AS refunded_revenue FROM orders o JOIN order_items oi ON oi.order_id = o.order_id WHERE o.status = 'refunded' AND o.order_date >= date_trunc('year', CURRENT_DATE) GROUP BY 1 ORDER BY 1",
+      "expected_signature": { "columns": ["month", "refunded_revenue"], "min_rows": 0, "ordered": true }
+    },
+    {
+      "id": "q50",
+      "category": "complex",
+      "question": "For each plan, show active customer count and their share of total net revenue last 90 days",
+      "golden_sql": "WITH spend AS (SELECT c.plan, SUM(oi.quantity * oi.unit_price * (1 - o.discount_pct / 100.0)) AS net_revenue FROM customers c JOIN orders o ON o.customer_id = c.customer_id JOIN order_items oi ON oi.order_id = o.order_id WHERE o.status NOT IN ('cancelled', 'refunded') AND o.order_date >= CURRENT_DATE - INTERVAL '90 days' GROUP BY c.plan), actives AS (SELECT plan, COUNT(*) AS active_customers FROM customers WHERE is_active = TRUE GROUP BY plan), total AS (SELECT SUM(net_revenue) AS all_revenue FROM spend) SELECT a.plan, a.active_customers, ROUND(COALESCE(s.net_revenue, 0)::numeric, 2) AS net_revenue, ROUND((100.0 * COALESCE(s.net_revenue, 0) / NULLIF(t.all_revenue, 0))::numeric, 2) AS revenue_share_pct FROM actives a LEFT JOIN spend s ON s.plan = a.plan CROSS JOIN total t ORDER BY net_revenue DESC",
+      "expected_signature": { "columns": ["plan", "active_customers", "net_revenue", "revenue_share_pct"], "min_rows": 1, "ordered": true }
+    }
+  ]
+}
