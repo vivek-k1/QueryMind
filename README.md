@@ -71,7 +71,11 @@ Key endpoints:
 - `POST /api/query` — synchronous agent run
 - `POST /api/query/stream` — SSE stream (`step` + `result` events)
 - `GET /api/schema` — schema explorer payload
+- `GET /api/ingest/tables` — writable tables for Data Feed
+- `POST /api/ingest/preview` · `POST /api/ingest/rows` · `POST /api/ingest/upload` — CSV ingest
 - `GET /api/eval/results` — serves `eval/eval_results.json` when present
+
+The UI **Data** tab lets you paste or upload CSV into `regions`, `categories`, `customers`, `products`, `orders`, and `order_items`. Analytics queries stay on the read-only role; ingest uses `DATABASE_URL`.
 
 ### 4. Frontend
 

@@ -10,7 +10,7 @@ export function ThemeToggle({ dark, onToggle }: Props) {
     <button
       type="button"
       onClick={onToggle}
-      className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-elevated text-muted transition hover:text-ink"
+      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted transition hover:bg-elevated hover:text-ink"
       aria-label="Toggle theme"
     >
       {dark ? <Sun size={15} /> : <Moon size={15} />}

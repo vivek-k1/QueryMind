@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -18,6 +18,7 @@ from app.agent.orchestrator import (
     run_query_stream,
 )
 from app.config import get_settings
+from app import ingest as ingest_mod
 from app.mcp_client import get_mcp_tools
 from app.models import QueryRequest, QueryResult, SchemaResponse, SchemaTableSummary
 
@@ -41,6 +42,19 @@ app.add_middleware(
 class EvalRunRequest(BaseModel):
     max_retries: int = Field(default=3, ge=0, le=5)
     limit: Optional[int] = Field(default=None, ge=1, le=50)
+
+
+class IngestPreviewRequest(BaseModel):
+    table_name: str
+    csv_text: Optional[str] = None
+    rows: Optional[List[Dict[str, Any]]] = None
+
+
+class IngestInsertRequest(BaseModel):
+    table_name: str
+    rows: Optional[List[Dict[str, Any]]] = None
+    truncate: bool = False
+    csv_text: Optional[str] = None
 
 
 @app.get("/health")
@@ -124,6 +138,88 @@ async def api_eval_results() -> Dict[str, Any]:
         "summary": None,
         "questions": [],
     }
+
+
+@app.get("/api/ingest/tables")
+async def api_ingest_tables() -> Dict[str, Any]:
+    """Writable tables + column metadata for the Data Feed UI."""
+    try:
+        tables = ingest_mod.ingest_table_meta(settings)
+        return {"ok": True, "tables": tables}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.post("/api/ingest/preview")
+async def api_ingest_preview(body: IngestPreviewRequest) -> Dict[str, Any]:
+    try:
+        if body.csv_text:
+            _, rows = ingest_mod.parse_csv_text(body.csv_text)
+        elif body.rows:
+            rows = body.rows
+        else:
+            raise ValueError("Provide csv_text or rows")
+        result = ingest_mod.validate_rows(body.table_name, rows, settings)
+        return {
+            "ok": True,
+            "table_name": result["table_name"],
+            "columns": result["columns"],
+            "row_count": result["row_count"],
+            "preview_rows": result["rows"],
+            "warnings": result["warnings"],
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.post("/api/ingest/rows")
+async def api_ingest_rows(body: IngestInsertRequest) -> Dict[str, Any]:
+    try:
+        if body.csv_text:
+            _, rows = ingest_mod.parse_csv_text(body.csv_text)
+        elif body.rows:
+            rows = body.rows
+        else:
+            raise ValueError("Provide csv_text or rows")
+        result = ingest_mod.insert_rows(
+            body.table_name,
+            rows,
+            truncate=body.truncate,
+            settings=settings,
+        )
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.post("/api/ingest/upload")
+async def api_ingest_upload(
+    table_name: str = Form(...),
+    truncate: bool = Form(False),
+    file: UploadFile = File(...),
+) -> Dict[str, Any]:
+    try:
+        raw = await file.read()
+        if len(raw) > 5_000_000:
+            raise ValueError("File too large (max 5MB)")
+        text = raw.decode("utf-8-sig")
+        _, rows = ingest_mod.parse_csv_text(text)
+        result = ingest_mod.insert_rows(
+            table_name,
+            rows,
+            truncate=truncate,
+            settings=settings,
+        )
+        result["filename"] = file.filename
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @app.get("/")

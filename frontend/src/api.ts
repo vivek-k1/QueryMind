@@ -9,10 +9,51 @@ import type {
 
 const API_BASE = import.meta.env.VITE_API_BASE?.replace(/\/$/, "") || "";
 
+export interface IngestColumn {
+  column_name: string;
+  data_type: string;
+  required: boolean;
+  insertable: boolean;
+  is_serial?: boolean;
+  is_generated?: boolean;
+}
+
+export interface IngestTable {
+  table_name: string;
+  row_count: number;
+  columns: IngestColumn[];
+  sample_csv: string;
+}
+
+async function readError(res: Response): Promise<string> {
+  try {
+    const data = await res.json();
+    if (typeof data?.detail === "string") return data.detail;
+    if (Array.isArray(data?.detail)) {
+      return data.detail.map((d: { msg?: string }) => d.msg || JSON.stringify(d)).join("; ");
+    }
+    return JSON.stringify(data);
+  } catch {
+    return `Request failed: ${res.status}`;
+  }
+}
+
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`);
   if (!res.ok) {
-    throw new Error(`Request failed: ${res.status}`);
+    throw new Error(await readError(res));
+  }
+  return res.json() as Promise<T>;
+}
+
+async function postJson<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    throw new Error(await readError(res));
   }
   return res.json() as Promise<T>;
 }
@@ -32,6 +73,64 @@ export async function fetchHistory(): Promise<HistoryItem[]> {
 
 export async function fetchEvalResults(): Promise<EvalResults> {
   return getJson("/api/eval/results");
+}
+
+export async function fetchIngestTables(): Promise<IngestTable[]> {
+  const data = await getJson<{ ok: boolean; tables: IngestTable[] }>("/api/ingest/tables");
+  return data.tables;
+}
+
+export async function previewIngest(tableName: string, csvText: string) {
+  return postJson<{
+    ok: boolean;
+    table_name: string;
+    columns: string[];
+    row_count: number;
+    preview_rows: Record<string, unknown>[];
+    warnings: string[];
+  }>("/api/ingest/preview", { table_name: tableName, csv_text: csvText });
+}
+
+export async function insertIngestRows(
+  tableName: string,
+  csvText: string,
+  truncate = false
+) {
+  return postJson<{
+    ok: boolean;
+    table_name: string;
+    inserted: number;
+    truncated: boolean;
+  }>("/api/ingest/rows", {
+    table_name: tableName,
+    csv_text: csvText,
+    truncate,
+  });
+}
+
+export async function uploadIngestCsv(
+  tableName: string,
+  file: File,
+  truncate = false
+) {
+  const form = new FormData();
+  form.append("table_name", tableName);
+  form.append("truncate", String(truncate));
+  form.append("file", file);
+  const res = await fetch(`${API_BASE}/api/ingest/upload`, {
+    method: "POST",
+    body: form,
+  });
+  if (!res.ok) {
+    throw new Error(await readError(res));
+  }
+  return res.json() as Promise<{
+    ok: boolean;
+    table_name: string;
+    inserted: number;
+    truncated: boolean;
+    filename?: string;
+  }>;
 }
 
 export async function streamQuery(

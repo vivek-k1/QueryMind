@@ -41,18 +41,19 @@ export function EvalDashboard() {
 
   if (!data?.summary) {
     return (
-      <div className="rounded-xl border border-border bg-surface p-6">
-        <h2 className="text-lg font-semibold">Evaluation dashboard</h2>
-        <p className="mt-2 text-sm text-muted">
+      <div className="rounded-xl border border-border bg-surface/80 p-6 backdrop-blur-sm">
+        <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Benchmark</p>
+        <h2 className="mt-2 text-xl font-semibold tracking-tight">Evaluation dashboard</h2>
+        <p className="mt-2 max-w-lg text-sm leading-relaxed text-muted">
           {data?.message || "Run the eval harness to populate this view."}
         </p>
-        <pre className="mt-4 overflow-auto rounded-lg border border-border bg-elevated p-3 font-mono text-xs">
+        <pre className="mt-5 overflow-auto rounded-lg border border-border bg-canvas/50 p-3 font-mono text-xs text-ink/80">
           cd eval && python run_eval.py
         </pre>
         <button
           type="button"
           onClick={() => void load()}
-          className="mt-4 inline-flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-xs"
+          className="mt-4 inline-flex items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-xs text-muted transition hover:bg-elevated hover:text-ink"
         >
           <RefreshCw size={12} /> Refresh
         </button>

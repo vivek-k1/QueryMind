@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     readonly_database_url: str = (
         "postgresql://querymind_readonly:readonly_dev@localhost:5432/querymind"
     )
+    # Write URL for Data Feed ingest (never expose to the query/MCP path)
+    database_url: str = (
+        "postgresql://querymind:querymind_dev@localhost:5432/querymind"
+    )
     openai_api_key: str = ""
     openai_base_url: str = "https://api.openai.com/v1"
     openai_model: str = "gpt-4o-mini"

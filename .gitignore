@@ -23,3 +23,7 @@ Thumbs.db
 *.log
 .idea/
 .vscode/
+
+# Local installer artifacts
+*.zip
+db/postgresql-*.zip

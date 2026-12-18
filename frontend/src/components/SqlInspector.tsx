@@ -24,22 +24,22 @@ export function SqlInspector({ sql, initialSql, corrected }: Props) {
   };
 
   return (
-    <div className="rounded-xl border border-border bg-surface">
-      <div className="flex items-center justify-between border-b border-border px-4 py-2">
-        <div className="flex gap-1">
+    <div className="overflow-hidden rounded-xl border border-border bg-canvas/40">
+      <div className="flex items-center justify-between border-b border-border px-3 py-2">
+        <div className="inline-flex rounded-lg border border-border bg-surface/50 p-0.5">
           <TabButton active={tab === "sql"} onClick={() => setTab("sql")}>
             SQL
           </TabButton>
           {corrected && initialSql && (
             <TabButton active={tab === "diff"} onClick={() => setTab("diff")}>
-              Diff view
+              Diff
             </TabButton>
           )}
         </div>
         <button
           type="button"
           onClick={copy}
-          className="inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs text-muted hover:text-ink"
+          className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted transition hover:bg-elevated hover:text-ink"
         >
           {copied ? <Check size={12} /> : <Copy size={12} />}
           {copied ? "Copied" : "Copy"}
@@ -47,11 +47,11 @@ export function SqlInspector({ sql, initialSql, corrected }: Props) {
       </div>
       <div className="overflow-auto p-4">
         {tab === "sql" ? (
-          <pre className="whitespace-pre-wrap font-mono text-xs leading-relaxed text-ink/90">
+          <pre className="whitespace-pre-wrap font-mono text-[12px] leading-6 text-ink/90">
             {highlightSql(sql)}
           </pre>
         ) : (
-          <pre className="whitespace-pre-wrap font-mono text-xs leading-relaxed">
+          <pre className="whitespace-pre-wrap font-mono text-[12px] leading-6">
             {diffParts.map((part, i) => (
               <span
                 key={i}
@@ -86,8 +86,8 @@ function TabButton({
     <button
       type="button"
       onClick={onClick}
-      className={`rounded-md px-2.5 py-1 text-xs ${
-        active ? "bg-elevated text-ink border border-border" : "text-muted hover:text-ink"
+      className={`rounded-md px-2.5 py-1 text-xs transition ${
+        active ? "bg-elevated text-ink shadow-sm" : "text-muted hover:text-ink"
       }`}
     >
       {children}
